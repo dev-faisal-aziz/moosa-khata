@@ -1,6 +1,6 @@
 package com.owesistudio.moosakhata
 
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -60,7 +60,7 @@ class GitHubSync(private val store: Store, private val workspaceKey: ByteArray, 
             tries++
             val body = JSONObject()
                 .put("message", message)
-                .put("content", Base64.encodeToString(content, Base64.NO_WRAP))
+                .put("content", Base64.getEncoder().encodeToString(content))
                 .put("branch", cfg.branch)
             val (code, text) = request("PUT", "/repos/${cfg.owner}/${cfg.repo}/contents/$path", body)
             when {
@@ -78,7 +78,16 @@ class GitHubSync(private val store: Store, private val workspaceKey: ByteArray, 
         require(cfg.configured) { "GitHub sync setup nahi hai (Settings mein owner/repo/token likhen)" }
         var pushed = 0; var pulled = 0; var atts = 0
         // Push attachments first so events never reference missing blobs.
-        for (row in store.allAttachments().filter { !it.synced }) {
+        // Sirf is khate ki bill files — doosre khate ki file is key se nahi jayegi.
+        val wsEvents = store.allEvents(workspaceId)
+        val wsEventIds = wsEvents.map { it.id }.toHashSet()
+        val wsAttSha = wsEvents.flatMap { e ->
+            val arr = e.payload.optJSONArray("attachments")
+            if (arr == null) emptyList() else (0 until arr.length()).map { arr.getJSONObject(it).optString("sha256") }
+        }.toHashSet()
+        for (row in store.allAttachments().filter {
+            !it.synced && (it.entryId in wsEventIds || it.ref.sha256 in wsAttSha)
+        }) {
             val bytes = store.attachmentBytes(row.ref.id) ?: continue
             require(sha256Hex(bytes) == row.ref.sha256) { "Attachment corrupt: ${row.ref.name}" }
             val enc = Crypto.encrypt(workspaceKey, bytes)
@@ -86,7 +95,7 @@ class GitHubSync(private val store: Store, private val workspaceKey: ByteArray, 
                 store.markAttachmentSynced(row.ref.id); atts++
             }
         }
-        for (e in store.pendingEvents()) {
+        for (e in store.pendingEvents(workspaceId)) {
             val enc = Crypto.encrypt(workspaceKey, e.toJson().toString().toByteArray(Charsets.UTF_8))
             if (putFile("events/$workspaceId/${e.id}.enc", enc, "event ${e.id.take(8)}")) {
                 store.markEventSynced(e.id); pushed++
@@ -137,7 +146,7 @@ class GitHubSync(private val store: Store, private val workspaceKey: ByteArray, 
 /** Independent encrypted full backup (.mkbackup) — not dependent on GitHub. */
 object Backup {
     fun export(store: Store, workspaceKey: ByteArray, workspaceId: String): ByteArray {
-        val events = store.allEvents()
+        val events = store.allEvents(workspaceId)
         val manifest = JSONObject()
             .put("app", "Moosa Khata").put("schema", 1).put("workspaceId", workspaceId)
             .put("createdAt", System.currentTimeMillis()).put("eventCount", events.size)
@@ -150,7 +159,15 @@ object Backup {
                 val arr = JSONArray(); events.forEach { arr.put(it.toJson()) }
                 add("events.json", arr.toString().toByteArray(Charsets.UTF_8))
                 val attArr = JSONArray()
-                for (row in store.allAttachments()) {
+                val eventIds = events.map { it.id }.toHashSet()
+                val attShas = events.flatMap { e ->
+                    val arr = e.payload.optJSONArray("attachments")
+                    if (arr == null) emptyList()
+                    else (0 until arr.length()).map { arr.getJSONObject(it).optString("sha256") }
+                }.toHashSet()
+                for (row in store.allAttachments().filter {
+                    it.entryId in eventIds || it.ref.sha256 in attShas
+                }) {
                     val bytes = store.attachmentBytes(row.ref.id) ?: continue
                     attArr.put(JSONObject().put("id", row.ref.id).put("entryId", row.entryId)
                         .put("name", row.ref.name).put("mime", row.ref.mime)

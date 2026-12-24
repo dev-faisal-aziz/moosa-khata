@@ -57,7 +57,10 @@ data class AttachmentRef(val id: String, val name: String, val mime: String, val
 
 data class Party(
     val id: String, var name: String = "", var phone: String = "", var address: String = "",
-    var notes: String = "", var archived: Boolean = false, var deleted: Boolean = false
+    var notes: String = "", var archived: Boolean = false, var deleted: Boolean = false,
+    // Supplier ka aane ka din (2026-12-24 spec): WEEKLY + din 1-7 (Monday-Sunday)
+    // ya MONTHLY + sirf tareekh 1-31. User month/year kabhi nahi likhta.
+    var visitKind: String = "", var visitDay: Int = 0
 )
 
 data class Entry(
@@ -113,6 +116,8 @@ class LedgerState {
                 if (p.has("phone")) party.phone = p.optString("phone")
                 if (p.has("address")) party.address = p.optString("address")
                 if (p.has("notes")) party.notes = p.optString("notes")
+                if (p.has("visitKind")) party.visitKind = p.optString("visitKind")
+                if (p.has("visitDay")) party.visitDay = p.optInt("visitDay")
                 if (p.has("archived")) party.archived = p.optBoolean("archived")
                 if (p.has("deleted")) party.deleted = p.optBoolean("deleted")
             }
@@ -176,4 +181,67 @@ fun balanceLabel(balance: Long): String = when {
     balance > 0 -> "${fmtAbs(balance)} · Dene hain"
     balance < 0 -> "${fmtAbs(balance)} · Lene hain"
     else -> "Rs 0.00 · Hisab clear"
+}
+
+
+// ---- Supplier visit din: weekly din ya monthly sirf tareekh ----
+// Din English mein (FAISAL ruling 2026-12-24): Monday..Sunday.
+val WEEK_DAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+val WEEK_DAYS_SHORT = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+
+/** Hafta war: wohi din aaj ho to aaj, warna aane wala wohi din. */
+fun nextWeeklyDate(day: Int, from: LocalDate = LocalDate.now()): LocalDate {
+    require(day in 1..7) { "Din 1 se 7 tak ho" }
+    val diff = (day - from.dayOfWeek.value + 7) % 7
+    return from.plusDays(diff.toLong())
+}
+
+/**
+ * Mahina war: sirf tareekh. Tareekh aaj ya aage hai to isi mahine,
+ * guzar gayi hai to agle mahine wohi tareekh. 31 tareekh chhote mahine
+ * mein us mahine ke aakhri din par aa jati hai (masalan Feb 28).
+ */
+fun nextMonthlyDate(dateNum: Int, from: LocalDate = LocalDate.now()): LocalDate {
+    require(dateNum in 1..31) { "Tareekh 1 se 31 tak ho" }
+    val thisMonth = from.withDayOfMonth(minOf(dateNum, from.lengthOfMonth()))
+    if (!thisMonth.isBefore(from)) return thisMonth
+    val next = from.plusMonths(1)
+    return next.withDayOfMonth(minOf(dateNum, next.lengthOfMonth()))
+}
+
+fun nextVisitDate(party: Party, from: LocalDate = LocalDate.now()): LocalDate? = when {
+    party.visitKind == "WEEKLY" && party.visitDay in 1..7 -> nextWeeklyDate(party.visitDay, from)
+    party.visitKind == "MONTHLY" && party.visitDay in 1..31 -> nextMonthlyDate(party.visitDay, from)
+    else -> null
+}
+
+fun ordinal(day: Int): String = when {
+    day in 11..13 -> "${day}th"
+    day % 10 == 1 -> "${day}st"
+    day % 10 == 2 -> "${day}nd"
+    day % 10 == 3 -> "${day}rd"
+    else -> "${day}th"
+}
+
+fun visitLabel(party: Party): String = when {
+    party.visitKind == "WEEKLY" && party.visitDay in 1..7 -> "Every ${WEEK_DAYS[party.visitDay - 1]}"
+    party.visitKind == "MONTHLY" && party.visitDay in 1..31 -> "Monthly · ${ordinal(party.visitDay)}"
+    else -> ""
+}
+
+private val MONTH_SHORT = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+fun prettyDate(date: LocalDate): String =
+    "${date.dayOfMonth} ${MONTH_SHORT[date.monthValue - 1]} ${date.year}"
+
+fun prettyDate(iso: String): String =
+    try { prettyDate(LocalDate.parse(iso)) } catch (e: Exception) { iso }
+
+/** Aaj / Kal / 28 Dec — home par nazdeeq din ek nazar mein. */
+fun relativeDateLabel(date: LocalDate, from: LocalDate = LocalDate.now()): String = when {
+    date == from -> "Aaj"
+    date == from.plusDays(1) -> "Kal"
+    date.isBefore(from) -> "Guzar gaya · ${date.dayOfMonth} ${MONTH_SHORT[date.monthValue - 1]}"
+    else -> "${date.dayOfMonth} ${MONTH_SHORT[date.monthValue - 1]}"
 }

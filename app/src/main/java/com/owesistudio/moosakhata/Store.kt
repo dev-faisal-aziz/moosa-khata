@@ -44,7 +44,8 @@ class Store(context: Context) : SQLiteOpenHelper(context, "moosa_khata.db", null
         return writableDatabase.insertWithOnConflict("events", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L
     }
 
-    fun allEvents(): List<Event> {
+    /** Sirf is khate ke events — code badlo to doosre khate ka data nahi ghusta. */
+    fun allEvents(workspaceId: String = ""): List<Event> {
         val out = mutableListOf<Event>()
         readableDatabase.rawQuery("SELECT payload, synced FROM events ORDER BY created ASC, id ASC", null).use { c ->
             while (c.moveToNext()) {
@@ -53,9 +54,10 @@ class Store(context: Context) : SQLiteOpenHelper(context, "moosa_khata.db", null
                 out.add(e)
             }
         }
-        return out
+        return if (workspaceId.isBlank()) out else out.filter { it.workspaceId == workspaceId }
     }
-    fun pendingEvents(): List<Event> = allEvents().filter { !it.synced }
+    fun pendingEvents(workspaceId: String = ""): List<Event> =
+        allEvents(workspaceId).filter { !it.synced }
     fun markEventSynced(id: String) {
         writableDatabase.update("events", ContentValues().apply { put("synced", 1) }, "id=?", arrayOf(id))
     }
@@ -90,9 +92,9 @@ class Store(context: Context) : SQLiteOpenHelper(context, "moosa_khata.db", null
         writableDatabase.update("attachments", ContentValues().apply { put("synced", 1) }, "id=?", arrayOf(id))
     }
 
-    fun state(): LedgerState {
+    fun state(workspaceId: String = ""): LedgerState {
         val s = LedgerState()
-        allEvents().forEach { s.apply(it) }
+        allEvents(workspaceId).forEach { s.apply(it) }
         return s
     }
 }

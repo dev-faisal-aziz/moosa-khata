@@ -3,7 +3,7 @@ package com.owesistudio.moosakhata
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONObject
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -52,8 +52,8 @@ object Crypto {
         val ct = cipher.doFinal(plaintext)
         val env = JSONObject()
             .put("v", 1).put("alg", "AES-256-GCM")
-            .put("nonce", Base64.encodeToString(nonce, Base64.NO_WRAP))
-            .put("data", Base64.encodeToString(ct, Base64.NO_WRAP))
+            .put("nonce", Base64.getEncoder().encodeToString(nonce))
+            .put("data", Base64.getEncoder().encodeToString(ct))
             .put("sha256", sha256Hex(plaintext))
         return env.toString().toByteArray(Charsets.UTF_8)
     }
@@ -61,8 +61,8 @@ object Crypto {
     fun decrypt(key: ByteArray, envelope: ByteArray): ByteArray {
         val env = JSONObject(String(envelope, Charsets.UTF_8))
         require(env.optString("alg") == "AES-256-GCM") { "Unknown encryption format" }
-        val nonce = Base64.decode(env.getString("nonce"), Base64.NO_WRAP)
-        val ct = Base64.decode(env.getString("data"), Base64.NO_WRAP)
+        val nonce = Base64.getDecoder().decode(env.getString("nonce"))
+        val ct = Base64.getDecoder().decode(env.getString("data"))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         val pt = cipher.doFinal(ct) // throws on tampering / wrong key
@@ -91,8 +91,8 @@ class SecretStore(context: Context) {
         cipher.init(Cipher.ENCRYPT_MODE, keystoreKey())
         val ct = cipher.doFinal(value)
         prefs.edit()
-            .putString(name + "_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString(name, Base64.encodeToString(ct, Base64.NO_WRAP)).apply()
+            .putString(name + "_iv", Base64.getEncoder().encodeToString(cipher.iv))
+            .putString(name, Base64.getEncoder().encodeToString(ct)).apply()
     }
     fun get(name: String): ByteArray? {
         val iv = prefs.getString(name + "_iv", null) ?: return null
@@ -100,8 +100,8 @@ class SecretStore(context: Context) {
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, keystoreKey(),
-                GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-            cipher.doFinal(Base64.decode(ct, Base64.NO_WRAP))
+                GCMParameterSpec(128, Base64.getDecoder().decode(iv)))
+            cipher.doFinal(Base64.getDecoder().decode(ct))
         } catch (e: Exception) { null }
     }
     fun remove(name: String) { prefs.edit().remove(name).remove(name + "_iv").apply() }

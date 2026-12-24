@@ -30,7 +30,7 @@ fun parseBillText(text: String): OcrResult {
             }
         }
     }
-    val ref = Regex("""(?i)(?:bill|invoice|inv|receipt)\s*(?:no\.?|#|:)?\s*([A-Za-z0-9\-/]{2,20})""")
+    val ref = Regex("""(?i)(?:bill|invoice|inv|receipt)\s*(?:no\.?\s*)?[:#]?\s*([A-Za-z0-9\-/]{2,20})""")
         .find(text)?.groupValues?.get(1)
     return OcrResult(text, best, ref)
 }
