@@ -1,0 +1,13 @@
+import {createServer} from 'node:http';
+import {DatabaseSync} from 'node:sqlite';
+import {createHash,timingSafeEqual} from 'node:crypto';
+import {validate,balance} from './ledger.mjs';
+const users=JSON.parse(process.env.MOOSA_USERS||'{}');
+if(Object.keys(users).length<1||Object.values(users).some(x=>typeof x!=='string'||x.length<32))throw Error('Configure MOOSA_USERS with unique random tokens of at least 32 characters');
+const hash=x=>createHash('sha256').update(x).digest();
+const db=new DatabaseSync(process.env.MOOSA_DB||'moosa.sqlite');
+db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS entries(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,party TEXT NOT NULL,type TEXT NOT NULL,paisa INTEGER NOT NULL,actor TEXT NOT NULL,created TEXT NOT NULL)');
+const all=db.prepare('SELECT * FROM entries WHERE seq > ? ORDER BY seq');
+const get=db.prepare('SELECT * FROM entries WHERE id=?');
+const insert=db.prepare('INSERT INTO entries(id,party,type,paisa,actor,created) VALUES(?,?,?,?,?,?)');
+const server=createServer(async(req,res)=>{const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};try{const token=(req.headers.authorization||'').replace(/^Bearer /,'');const actor=Object.keys(users).find(k=>timingSafeEqual(hash(token),hash(users[k])));if(!actor)return send(401,{error:'Unauthorized'});const url=new URL(req.url,'http://localhost');if(req.method==='GET'&&url.pathname==='/entries'){const after=Number(url.searchParams.get('after')||0);if(!Number.isSafeInteger(after)||after<0)return send(400,{error:'Invalid cursor'});return send(200,all.all(after));}if(req.method==='POST'&&url.pathname==='/entries'){let body='';for await(const chunk of req){body+=chunk;if(body.length>16384)return send(413,{error:'Too large'})}let e;try{e=validate(JSON.parse(body))}catch{return send(400,{error:'Invalid entry'})}db.exec('BEGIN IMMEDIATE');try{const old=get.get(e.id);if(old){db.exec('COMMIT');return send(old.party===e.party&&old.type===e.type&&old.paisa===e.paisa&&old.actor===actor?200:409,old.party===e.party&&old.type===e.type&&old.paisa===e.paisa&&old.actor===actor?old:{error:'Entry ID conflict'})}balance([...db.prepare('SELECT * FROM entries WHERE party=?').all(e.party),e]);insert.run(e.id,e.party,e.type,e.paisa,actor,new Date().toISOString());db.exec('COMMIT');return send(201,get.get(e.id))}catch(err){db.exec('ROLLBACK');throw err}}return send(404,{error:'Not found'})}catch(err){console.error(err.message);return send(500,{error:'Server error'})}});server.listen(Number(process.env.PORT||8787),'127.0.0.1');

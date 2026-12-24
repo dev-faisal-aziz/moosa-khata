@@ -1,0 +1,3 @@
+export const effects={purchase:1,payment:-1,return:-1,discount:-1,received:1,adjust_up:1,adjust_down:-1,opening_payable:1,opening_receivable:-1};
+export function validate(e){if(!e||typeof e.id!=='string'||!e.id||e.id.length>128||typeof e.party!=='string'||!e.party||e.party.length>128||!Object.hasOwn(effects,e.type)||!Number.isSafeInteger(e.paisa)||e.paisa<=0||e.paisa>1e12)throw Error('Invalid entry');return e;}
+export function balance(entries){return entries.reduce((n,e)=>{validate(e);const next=n+effects[e.type]*e.paisa;if(!Number.isSafeInteger(next))throw Error('Balance overflow');return next},0)}
