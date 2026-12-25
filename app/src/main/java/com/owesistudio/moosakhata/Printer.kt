@@ -76,6 +76,41 @@ object ThermalPrinter {
         return out.toByteArray()
     }
 
+    /**
+     * Raster (tasveer) print: Urdu parchi ke liye. Thermal printer ke apne
+     * font mein Urdu nahi hota, is liye phone parchi ko tasveer bana kar
+     * GS v 0 raster bhejta hai — Urdu saaf chhapta hai, khamosh kharab nahi.
+     * [rows] har line ke kaale nuqte (true = kaala), chaudai [widthPx].
+     */
+    fun escPosRaster(rows: List<BooleanArray>, widthPx: Int, feedLines: Int, cut: Boolean): ByteArray {
+        val out = mutableListOf<Byte>()
+        fun add(vararg b: Int) = b.forEach { out.add(it.toByte()) }
+        add(0x1B, 0x40) // init
+        val bytesPerRow = (widthPx + 7) / 8
+        var y = 0
+        while (y < rows.size) {
+            val chunk = minOf(256, rows.size - y)
+            add(0x1D, 0x76, 0x30, 0x00,
+                bytesPerRow and 0xFF, (bytesPerRow shr 8) and 0xFF,
+                chunk and 0xFF, (chunk shr 8) and 0xFF)
+            for (r in y until y + chunk) {
+                val row = rows[r]
+                for (b in 0 until bytesPerRow) {
+                    var v = 0
+                    for (bit in 0 until 8) {
+                        val x = b * 8 + bit
+                        if (x < widthPx && x < row.size && row[x]) v = v or (0x80 shr bit)
+                    }
+                    out.add(v.toByte())
+                }
+            }
+            y += chunk
+        }
+        repeat(feedLines.coerceIn(0, 10)) { add(0x0A) }
+        if (cut) add(0x1D, 0x56, 0x42, 0x00)
+        return out.toByteArray()
+    }
+
     fun printAscii(s: String): String {
         val mapped = s.replace("—", "-").replace("–", "-").replace("·", "-")
             .replace("✓", "").replace("›", ">").replace("’", "'").replace("“", "\"").replace("”", "\"")
@@ -87,7 +122,7 @@ object ThermalPrinter {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return emptyList()
         val adapter: BluetoothAdapter = manager.adapter ?: return emptyList()
         return try {
-            adapter.bondedDevices?.map { (it.name ?: "Printer") to it.address } ?: emptyList()
+            adapter.bondedDevices?.map { (it.name ?: Lang.t("Printer")) to it.address } ?: emptyList()
         } catch (e: SecurityException) { emptyList() }
     }
 
@@ -118,8 +153,8 @@ object ThermalPrinter {
     fun printUsb(context: Context, data: ByteArray) {
         val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
         val device = usb.deviceList.values.firstOrNull()
-            ?: throw IllegalStateException("USB printer nahi mila")
-        if (!usb.hasPermission(device)) throw IllegalStateException("USB printer permission nahi hai — printer dobara lagayen aur permission den")
+            ?: throw IllegalStateException(Lang.t("USB printer not found"))
+        if (!usb.hasPermission(device)) throw IllegalStateException(Lang.t("No USB printer permission — reconnect the printer and allow permission"))
         var iface: android.hardware.usb.UsbInterface? = null
         var endpoint: android.hardware.usb.UsbEndpoint? = null
         for (i in 0 until device.interfaceCount) {
@@ -132,15 +167,15 @@ object ThermalPrinter {
             }
             if (endpoint != null) break
         }
-        val ep = endpoint ?: throw IllegalStateException("USB printer endpoint nahi mila")
-        val conn = usb.openDevice(device) ?: throw IllegalStateException("USB printer open nahi hua")
+        val ep = endpoint ?: throw IllegalStateException(Lang.t("USB printer endpoint not found"))
+        val conn = usb.openDevice(device) ?: throw IllegalStateException(Lang.t("Could not open USB printer"))
         try {
             conn.claimInterface(iface, true)
             var offset = 0
             while (offset < data.size) {
                 val chunk = data.copyOfRange(offset, minOf(offset + 4096, data.size))
                 val sent = conn.bulkTransfer(ep, chunk, chunk.size, 10000)
-                if (sent < 0) throw IllegalStateException("USB print fail ho gaya")
+                if (sent < 0) throw IllegalStateException(Lang.t("USB print failed"))
                 offset += sent
             }
         } finally {

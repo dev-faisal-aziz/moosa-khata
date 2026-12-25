@@ -15,32 +15,32 @@ import java.io.File
 
 /** Entry type in simple English for the receipt. */
 fun receiptTypeEn(entry: Entry): String = when (entry.type) {
-    EntryType.PURCHASE -> "Purchase"
-    EntryType.PAYMENT -> "Payment"
-    EntryType.RETURN -> "Return"
-    EntryType.REFUND -> "Refund received"
-    EntryType.DISCOUNT -> "Discount"
-    EntryType.OPENING_PAYABLE -> "Opening balance"
-    EntryType.OPENING_RECEIVABLE -> "Opening balance"
-    EntryType.ADJUSTMENT -> "Adjustment"
+    EntryType.PURCHASE -> Lang.t("Purchase")
+    EntryType.PAYMENT -> Lang.t("Payment")
+    EntryType.RETURN -> Lang.t("Return")
+    EntryType.REFUND -> Lang.t("Refund received")
+    EntryType.DISCOUNT -> Lang.t("Discount")
+    EntryType.OPENING_PAYABLE -> Lang.t("Opening balance")
+    EntryType.OPENING_RECEIVABLE -> Lang.t("Opening balance")
+    EntryType.ADJUSTMENT -> Lang.t("Adjustment")
 }
 
 /** Balance in simple English: Payable / Receivable / Clear. */
 fun balanceLabelEn(balance: Long): String = when {
-    balance > 0 -> "${fmtAbs(balance)} Payable"
-    balance < 0 -> "${fmtAbs(balance)} Receivable"
-    else -> "Rs 0.00 Clear"
+    balance > 0 -> Lang.tf("%1\$s Payable", fmtAbs(balance))
+    balance < 0 -> Lang.tf("%1\$s Receivable", fmtAbs(balance))
+    else -> Lang.t("Rs 0.00 Clear")
 }
 
 fun receiptLines(shop: Shop, party: Party, entry: Entry, prev: Long, resulting: Long): List<String> {
     val lines = mutableListOf<String>()
     if (shop.name.isNotBlank()) lines.add(shop.name)
-    lines.add("Moosa Khata - Receipt")
-    lines.add("Supplier: ${party.name}")
-    lines.add("Date: ${prettyDate(entry.date)}")
+    lines.add(Lang.t("Moosa Khata - Receipt"))
+    lines.add(Lang.tf("Supplier: %1\$s", party.name))
+    lines.add(Lang.tf("Date: %1\$s", prettyDate(entry.date)))
     lines.add("${receiptTypeEn(entry)}: ${fmtAbs(entry.amount)}")
-    lines.add("Previous balance: ${balanceLabelEn(prev)}")
-    lines.add("Balance now: ${balanceLabelEn(resulting)}")
+    lines.add(Lang.tf("Previous balance: %1\$s", balanceLabelEn(prev)))
+    lines.add(Lang.tf("Balance now: %1\$s", balanceLabelEn(resulting)))
     return lines
 }
 
@@ -95,20 +95,20 @@ fun receiptPrintLines(shop: Shop, party: Party, entry: Entry, prev: Long, result
         for (part in wrapPrint(text, cols)) lines.add(PrintLine(part, PrintAlign.CENTER, bold, big))
     }
     if (shop.name.isNotBlank()) center(shop.name, bold = true, big = true)
-    center("MOOSA KHATA", bold = true)
-    center("RECEIPT")
+    center(Lang.t("MOOSA KHATA"), bold = true)
+    center(Lang.t("RECEIPT"))
     lines.add(PrintLine("-".repeat(cols)))
     for (part in wrapPrint(party.name, cols)) lines.add(PrintLine(part, bold = true))
     center(receiptTypeEn(entry), bold = true)
     center(fmtAbs(entry.amount), bold = true, big = true)
     lines.add(PrintLine("-".repeat(cols)))
-    lines.addAll(printRow("Previous balance", balanceLabelEn(prev), cols))
+    lines.addAll(printRow(Lang.t("Previous balance"), balanceLabelEn(prev), cols))
     lines.addAll(printRow(receiptTypeEn(entry),
         (if (entry.signed < 0) "- " else "+ ") + fmtAbs(entry.amount), cols))
     lines.add(PrintLine("=".repeat(cols)))
-    lines.addAll(printRow("BALANCE NOW", balanceLabelEn(resulting), cols, bold = true))
+    lines.addAll(printRow(Lang.t("BALANCE NOW"), balanceLabelEn(resulting), cols, bold = true))
     lines.add(PrintLine("=".repeat(cols)))
-    lines.addAll(printRow("Date", prettyDate(entry.date), cols))
+    lines.addAll(printRow(Lang.t("Date"), prettyDate(entry.date), cols))
     return lines
 }
 
@@ -130,17 +130,17 @@ fun makeReceiptPdf(shop: Shop, party: Party, entry: Entry, prev: Long, resulting
     // Ooper wali patti
     c.drawRect(0f, 0f, w.toFloat(), 10f, paint(1f, teal))
     var y = m + 16f
-    val headName = shop.name.ifBlank { "Moosa Khata" }
+    val headName = shop.name.ifBlank { Lang.t("Moosa Khata") }
     c.drawText(headName, m, y, paint(24f, navy, bold = true))
-    val receiptLabel = "RECEIPT"
+    val receiptLabel = Lang.t("RECEIPT")
     val rlPaint = paint(13f, teal, bold = true)
     c.drawText(receiptLabel, right - rlPaint.measureText(receiptLabel), y, rlPaint)
     y += 22f
-    if (shop.name.isNotBlank()) { c.drawText("Moosa Khata", m, y, paint(12.5f, gray)); y += 20f }
+    if (shop.name.isNotBlank()) { c.drawText(Lang.t("Moosa Khata"), m, y, paint(12.5f, gray)); y += 20f }
     y += 14f
     c.drawLine(m, y, right, y, paint(1f, 0xFFE3E8EC.toInt()).apply { strokeWidth = 1.5f }); y += 38f
     // Supplier + type
-    c.drawText("SUPPLIER", m, y, paint(11f, gray, bold = true)); y += 28f
+    c.drawText(Lang.t("SUPPLIER"), m, y, paint(11f, gray, bold = true)); y += 28f
     c.drawText(party.name, m, y, paint(22f, navy, bold = true)); y += 26f
     c.drawText(receiptTypeEn(entry), m, y, paint(14f, teal, bold = true)); y += 26f
     c.drawText(prettyDate(entry.date), m, y, paint(13f, gray)); y += 44f
@@ -151,9 +151,9 @@ fun makeReceiptPdf(shop: Shop, party: Party, entry: Entry, prev: Long, resulting
     // Balance dabba
     val boxTop = y
     val rows = listOf(
-        "Previous balance" to balanceLabelEn(prev),
+        Lang.t("Previous balance") to balanceLabelEn(prev),
         receiptTypeEn(entry) to (if (entry.signed < 0) "- " else "+ ") + fmtAbs(entry.amount),
-        "Balance now" to balanceLabelEn(resulting)
+        Lang.t("Balance now") to balanceLabelEn(resulting)
     )
     val boxH = rows.size * 34f + 24f
     c.drawRoundRect(m, boxTop, right, boxTop + boxH, 16f, 16f, paint(1f, 0xFFF4F7F8.toInt()))
@@ -162,10 +162,17 @@ fun makeReceiptPdf(shop: Shop, party: Party, entry: Entry, prev: Long, resulting
         val last = i == rows.lastIndex
         if (last) c.drawLine(m + 20f, ry - 24f, right - 20f, ry - 24f,
             paint(1f, 0xFFE3E8EC.toInt()).apply { strokeWidth = 1.5f })
-        c.drawText(row.first, m + 20f, ry, paint(if (last) 16f else 14.5f, if (last) navy else gray, bold = last))
+        val lp = paint(if (last) 16f else 14.5f, if (last) navy else gray, bold = last)
         val vp = paint(if (last) 17f else 14.5f,
             if (last && resulting > 0) red else if (last) teal else navy, bold = true)
-        c.drawText(row.second, right - 20f - vp.measureText(row.second), ry, vp)
+        if (Lang.urdu) {
+            // Urdu receipt: label right, rakam left.
+            c.drawText(row.first, right - 20f - lp.measureText(row.first), ry, lp)
+            c.drawText(row.second, m + 20f, ry, vp)
+        } else {
+            c.drawText(row.first, m + 20f, ry, lp)
+            c.drawText(row.second, right - 20f - vp.measureText(row.second), ry, vp)
+        }
         ry += 34f
     }
     y = boxTop + boxH + 44f
@@ -183,25 +190,31 @@ fun makePdf(lines: List<String>, title: String): ByteArray {
     var pageNo = 1
     var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNo).create())
     var y = margin + 20f
-    page.canvas.drawText(title, margin, y, titlePaint); y += 30f
+    // Urdu PDF right se shuru hota hai (RTL), English left se.
+    fun drawLine(text: String, p: Paint) {
+        val x = if (Lang.urdu) pageWidth - margin - p.measureText(text) else margin
+        page.canvas.drawText(text, x, y, p)
+    }
+    drawLine(title, titlePaint); y += 30f
     for (line in lines) {
-        if (y > pageHeight - margin) {
-            doc.finishPage(page); pageNo++
-            page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNo).create())
-            y = margin + 20f
-        }
-        // Wrap long lines crudely at 78 chars.
+        // Lambi line lafz ke hisab se todo, chaudi naap kar.
         var rest = line
-        while (rest.length > 78) {
-            page.canvas.drawText(rest.take(78), margin, y, paint); y += lineH
-            rest = rest.drop(78)
+        while (rest.isNotEmpty()) {
             if (y > pageHeight - margin) {
                 doc.finishPage(page); pageNo++
                 page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNo).create())
                 y = margin + 20f
             }
+            var take = rest.length
+            while (take > 1 && paint.measureText(rest.substring(0, take)) > pageWidth - 2 * margin) take--
+            if (take < rest.length) {
+                val space = rest.lastIndexOf(' ', take)
+                if (space > 0) take = space
+            }
+            drawLine(rest.substring(0, take).trim(), paint); y += lineH
+            rest = rest.substring(take).trim()
         }
-        page.canvas.drawText(rest, margin, y, paint); y += lineH
+        if (line.isEmpty()) y += lineH
     }
     doc.finishPage(page)
     val bos = ByteArrayOutputStream()
@@ -227,29 +240,34 @@ fun csvEscape(s: String): String = "\"" + s.replace("\"", "\"\"") + "\""
 fun statementLines(state: LedgerState, party: Party, from: String, to: String): List<String> {
     val lines = mutableListOf<String>()
     if (state.shop.name.isNotBlank()) lines.add(state.shop.name)
-    lines.add("Statement: ${party.name}")
-    if (party.phone.isNotBlank()) lines.add("Phone: ${party.phone}")
-    lines.add("Period: $from to $to")
+    lines.add(Lang.tf("Statement: %1\$s", party.name))
+    if (party.phone.isNotBlank()) lines.add(Lang.tf("Phone: %1\$s", party.phone))
+    // Period saaf likha ho taake PDF parhne wale ko confusion na ho ke
+    // ye poora hisaab hai ya sirf chune hue mahine/range ka.
+    lines.add(if (from <= "2000-01-01") Lang.tf("Period: All entries up to %1\$s", prettyDate(to))
+        else Lang.tf("Period: %1\$s to %2\$s", prettyDate(from), prettyDate(to)))
     val opening = state.sortedEntries(party.id).filter { it.date < from }.sumOf { it.signed }
-    lines.add("Opening balance: ${balanceLabel(opening)}")
+    lines.add(Lang.tf("Balance before period: %1\$s", balanceLabel(opening)))
     lines.add("--------------------------------")
     var run = opening
-    for (e in state.sortedEntries(party.id).filter { it.date in from..to }) {
+    val inPeriod = state.sortedEntries(party.id).filter { it.date in from..to }
+    if (inPeriod.isEmpty()) lines.add(Lang.t("No entries in this period."))
+    for (e in inPeriod) {
         run += e.signed
         lines.add("${e.date}  ${e.type.label}  ${fmtAbs(e.amount)}  -> ${balanceLabel(run)}" +
             (if (e.ref.isNotBlank()) "  [${e.ref}]" else ""))
     }
     lines.add("--------------------------------")
-    lines.add("Closing balance: ${balanceLabel(run)}")
+    lines.add(Lang.tf("Closing balance: %1\$s", balanceLabel(run)))
     return lines
 }
 
 fun reportLines(state: LedgerState, from: String, to: String): List<String> {
     val lines = mutableListOf<String>()
     if (state.shop.name.isNotBlank()) lines.add(state.shop.name)
-    lines.add("Report: $from to $to")
-    lines.add("Kul dene hain: ${fmt(state.grossPayable())}")
-    lines.add("Kul lene hain: ${fmt(state.grossReceivable())}")
+    lines.add(Lang.tf("Report: %1\$s to %2\$s", prettyDate(from), prettyDate(to)))
+    lines.add(Lang.tf("Total to pay: %1\$s", fmt(state.grossPayable())))
+    lines.add(Lang.tf("Total to receive: %1\$s", fmt(state.grossReceivable())))
     lines.add("--------------------------------")
     val inPeriod = state.entries.values.filter { !it.voided && it.date in from..to }
     for (t in EntryType.entries) {
@@ -257,17 +275,18 @@ fun reportLines(state: LedgerState, from: String, to: String): List<String> {
         if (sum != 0L) lines.add("${t.label}: ${fmt(sum)}")
     }
     lines.add("--------------------------------")
-    lines.add("Supplier-wise hisaab:")
+    lines.add(Lang.t("Supplier-wise account:"))
     for (p in state.parties.values.filter { !it.deleted }.sortedBy { it.name.lowercase() }) {
         val opening = state.sortedEntries(p.id).filter { it.date < from }.sumOf { it.signed }
         val closing = state.balanceAt(p.id, to)
-        lines.add("${p.name}: shuru ${balanceLabel(opening)} | ab ${balanceLabel(closing)}")
+        lines.add("${p.name}: ${Lang.t("Opening")} ${balanceLabel(opening)} | ${Lang.t("Balance now")} ${balanceLabel(closing)}")
     }
     return lines
 }
 
 fun reportCsv(state: LedgerState, from: String, to: String): String {
-    val sb = StringBuilder("Date,Supplier,Type,Amount PKR,Signed PKR,Ref,Method,Author,Note\n")
+    val sb = StringBuilder(listOf("Date", "Supplier", "Type", "Amount PKR", "Signed PKR",
+        "Ref", "Method", "Author", "Note").joinToString(",") { Lang.t(it) } + "\n")
     val entries = state.entries.values.filter { !it.voided && it.date in from..to }
         .sortedWith(compareBy<Entry>({ it.date }, { it.createdAt }, { it.id }))
     for (e in entries) {
@@ -285,27 +304,70 @@ fun reportCsv(state: LedgerState, from: String, to: String): String {
 fun backupPdfLines(state: LedgerState): List<String> {
     val lines = mutableListOf<String>()
     if (state.shop.name.isNotBlank()) lines.add(state.shop.name)
-    lines.add("Moosa Khata — Poora hisaab (PDF backup)")
-    lines.add("Date: ${prettyDate(today())}")
-    lines.add("Kul dene hain: ${fmt(state.grossPayable())}")
-    lines.add("Kul lene hain: ${fmt(state.grossReceivable())}")
+    lines.add(Lang.t("Moosa Khata — Full account (PDF backup)"))
+    lines.add(Lang.tf("Date: %1\$s", prettyDate(today())))
+    lines.add(Lang.tf("Total to pay: %1\$s", fmt(state.grossPayable())))
+    lines.add(Lang.tf("Total to receive: %1\$s", fmt(state.grossReceivable())))
     val suppliers = state.parties.values.filter { !it.deleted }.sortedBy { it.name.lowercase() }
-    lines.add("Suppliers: ${suppliers.size}")
+    lines.add(Lang.tf("Suppliers: %1\$s", suppliers.size))
     for (p in suppliers) {
         lines.add("--------------------------------")
         lines.add("${p.name} — ${balanceLabel(state.balance(p.id))}")
-        if (visitLabel(p).isNotBlank()) lines.add("Aane ka din: ${visitLabel(p)}")
-        if (p.notes.isNotBlank()) lines.add("Additional info: ${p.notes}")
-        if (p.phone.isNotBlank()) lines.add("Phone: ${p.phone}")
+        if (visitLabel(p).isNotBlank()) lines.add(Lang.tf("Visit day: %1\$s", visitLabel(p)))
+        if (p.notes.isNotBlank()) lines.add(Lang.tf("Additional info: %1\$s", p.notes))
+        if (p.phone.isNotBlank()) lines.add(Lang.tf("Phone: %1\$s", p.phone))
         val entries = state.sortedEntries(p.id)
-        if (entries.isEmpty()) lines.add("  Abhi koi entry nahi")
+        if (entries.isEmpty()) lines.add(Lang.t("  No entries yet"))
         var run = 0L
         for (e in entries) {
             run += e.signed
-            lines.add("  ${prettyDate(e.date)}  ${e.type.label.substringBefore(" (")}  " +
+            lines.add("  ${prettyDate(e.date)}  ${e.type.label}  " +
                 "${fmtAbs(e.amount)}  -> ${balanceLabel(run)}" +
                 (if (e.ref.isNotBlank()) "  [${e.ref}]" else ""))
         }
     }
     return lines
+}
+
+/**
+ * Urdu parchi tasveer bana kar: har PrintLine phone ke font se draw hoti
+ * hai (Urdu sahi judti hai), phir kaale nuqton mein badal kar raster
+ * print. 80mm = 576 nuqte, 58mm = 384 nuqte.
+ */
+fun receiptRasterBytes(lines: List<PrintLine>, widthMm: Int, feedLines: Int, cut: Boolean): ByteArray {
+    val widthPx = if (widthMm <= 58) 384 else 576
+    val textSize = if (widthMm <= 58) 24f else 28f
+    val lineH = (textSize * 1.9f).toInt() // Nastaliq ko unchai chahye
+    val bmp = android.graphics.Bitmap.createBitmap(
+        widthPx, lineH * lines.size + 8, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    var y = 0f
+    for (line in lines) {
+        val paint = Paint().apply {
+            this.textSize = if (line.doubleHeight) textSize * 1.5f else textSize
+            isFakeBoldText = line.bold
+            isAntiAlias = true
+            color = android.graphics.Color.BLACK
+        }
+        val text = line.text
+        val w = paint.measureText(text)
+        val x = when (line.align) {
+            PrintAlign.CENTER -> (widthPx - w) / 2f
+            PrintAlign.RIGHT -> widthPx - w
+            PrintAlign.LEFT -> if (Lang.urdu) widthPx - w else 0f
+        }
+        canvas.drawText(text, x.coerceAtLeast(0f), y + lineH * 0.72f, paint)
+        y += lineH
+    }
+    val rows = (0 until bmp.height).map { ry ->
+        BooleanArray(widthPx) { rx ->
+            val px = bmp.getPixel(rx, ry)
+            val lum = (android.graphics.Color.red(px) * 3 +
+                android.graphics.Color.green(px) * 6 +
+                android.graphics.Color.blue(px)) / 10
+            lum < 160
+        }
+    }
+    return ThermalPrinter.escPosRaster(rows, widthPx, feedLines, cut)
 }

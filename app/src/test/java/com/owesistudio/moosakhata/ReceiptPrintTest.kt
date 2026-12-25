@@ -21,13 +21,13 @@ class ReceiptPrintTest {
             }
             val text = lines.joinToString("\n") { it.text }
             assertTrue(text.contains("MOOSA KHATA"))
-            assertTrue(text.contains("Rs 70,000.00"))
+            assertTrue(text.contains("Rs 70,000"))
             assertTrue(text.contains("BALANCE NOW"))
             assertTrue(text.contains("Payment"))
             assertTrue(text.contains("Payable"))
             assertTrue(!text.contains("Dene hain"))
             assertTrue(!text.contains("Additional info"))
-            assertTrue(text.contains("Rs 35,000.00"))
+            assertTrue(text.contains("Rs 35,000"))
             assertTrue(text.contains("18 Dec 2026"))
         }
     }

@@ -1,9 +1,9 @@
 # Moosa Khata — Backup & Restore
 
-**Sync is not backup.** The private GitHub data repo is for sharing
+**Sync is not backup.** Auto sync is for sharing
 between phones. If the repo is deleted, the account is lost, or objects
 are deleted with a leaked token, sync cannot save you. The independent
-encrypted backup zip is the backup. GitHub history alone does not count.
+encrypted backup zip is the backup. Sync alone does not count.
 
 ## What a backup contains
 
@@ -57,7 +57,7 @@ Restore is staged and verified — it never blindly overwrites:
    atomically replaces local data) or **merge** (combine by event ID:
    events already present are deduplicated, missing ones are added —
    merging the same backup twice changes nothing).
-6. After restore, re-enter your **own GitHub token** (tokens are never
+6. After restore, auto sync starts by itself with the same code (codes are never
    in the backup) and run a sync. Pending/outbox state is rebuilt from
    the event log; already-synced events are recognised by ID and not
    duplicated.
@@ -66,12 +66,12 @@ Restore is staged and verified — it never blindly overwrites:
 
 | Scenario | What recovers | What is lost |
 |---|---|---|
-| Uninstall / reinstall, same phone | Everything in the last exported backup + everything already synced to GitHub (pull after entering key + token) | Entries made after the last backup that never synced |
+| Uninstall / reinstall, same phone | Everything in the last exported backup + everything already synced (it comes back by itself after entering the code) | Entries made after the last backup that never synced |
 | Lost / broken phone | All **acknowledged (synced)** records and attachments, plus anything in an exported backup kept elsewhere | **Unsynced entries on that phone — unrecoverable.** No exceptions. |
-| GitHub repo/account lost | Full workspace from the latest backup zip + khata code; then create a new data repo and re-sync (see `GITHUB-SETUP.md`) | Entries synced after the last backup but not in it, if no phone still holds them |
+| Brokers lose retained data | Full workspace from the latest backup zip + khata code, or from any phone that still has the data (it re-sends by itself) | Entries synced after the last backup but not in it, if no phone still holds them |
 | Corrupt backup file | Nothing from that file — it is rejected. Use an older backup copy | Whatever only existed in that file |
 | Khata code forgotten, phone still works | Export the key from the working phone immediately, then store it properly | — |
-| Khata code forgotten, no working phone | **Nothing encrypted can be recovered.** Not by the owner, not by the developer, not by GitHub. | The workspace. This is by design; keep the key safe. |
+| Khata code forgotten, no working phone | **Nothing encrypted can be recovered.** Not by the owner, not by the developer. | The workspace. This is by design; keep the key safe. |
 | Schema upgrade | Restore validates schema version; supported older backups migrate without data loss. Unsupported (newer) backups are refused rather than guessed at. | — |
 
 ## Rules

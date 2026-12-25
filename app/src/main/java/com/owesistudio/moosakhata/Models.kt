@@ -15,8 +15,12 @@ fun fmt(paisa: Long): String {
     val neg = paisa < 0
     val abs = kotlin.math.abs(paisa)
     val rupees = NumberFormat.getNumberInstance(Locale("en", "PK")).format(abs / 100)
-    val p = (abs % 100).toString().padStart(2, '0')
-    return (if (neg) "-" else "") + "Rs $rupees.$p"
+    val p = abs % 100
+    // Poori rakam par .00 nahi (2026-12-25): Rs 1,000,000 saaf ek line mein
+    // rehta hai, bari rakam par "Dene hain" nahi tootta. Asal paisa ho to
+    // woh dikhta hai. Hisaab ki value waisi hi hai, sirf likhai badli hai.
+    return (if (neg) "-" else "") + "Rs $rupees" +
+        if (p == 0L) "" else "." + p.toString().padStart(2, '0')
 }
 fun fmtAbs(paisa: Long): String = fmt(kotlin.math.abs(paisa))
 fun parsePaisa(s: String): Long? {
@@ -36,15 +40,16 @@ fun parsePaisa(s: String): Long? {
     return if (neg) -v else v
 }
 
-enum class EntryType(val label: String, val sign: Long) {
-    PURCHASE("Maal khareeda (Purchase)", 1),
-    PAYMENT("Payment di", -1),
-    RETURN("Maal wapas (Return)", -1),
-    REFUND("Supplier se payment mili (Refund)", 1),
-    DISCOUNT("Discount mila", -1),
-    OPENING_PAYABLE("Opening — dene hain", 1),
-    OPENING_RECEIVABLE("Opening — lene hain", -1),
+enum class EntryType(private val rawLabel: String, val sign: Long) {
+    PURCHASE("Goods received", 1),
+    PAYMENT("Payment paid", -1),
+    RETURN("Goods returned", -1),
+    REFUND("Refund received", 1),
+    DISCOUNT("Discount", -1),
+    OPENING_PAYABLE("Opening — to pay", 1),
+    OPENING_RECEIVABLE("Opening — to receive", -1),
     ADJUSTMENT("Adjustment", 1); // amount itself may be signed for adjustment
+    val label: String get() = Lang.t(rawLabel)
     companion object { fun of(n: String) = entries.firstOrNull { it.name == n } ?: PURCHASE }
 }
 
@@ -178,10 +183,64 @@ class LedgerState {
 }
 
 fun balanceLabel(balance: Long): String = when {
-    balance > 0 -> "${fmtAbs(balance)} · Dene hain"
-    balance < 0 -> "${fmtAbs(balance)} · Lene hain"
-    else -> "Rs 0.00 · Hisab clear"
+    balance > 0 -> Lang.tf("%1\$s · To pay", fmtAbs(balance))
+    balance < 0 -> Lang.tf("%1\$s · To receive", fmtAbs(balance))
+    else -> Lang.t("Rs 0 · Clear")
 }
+
+// ---- Supplier hisaab period filter (2026-12-25) ----
+// Detail par Sab / Is mahina / Pichla mahina / Range. Filter sirf dikhai
+// badalta hai, hisaab ki value nahi: period se pehle ka baqi + period ki
+// harkat = aakhir baqi, aur har entry ka running balance asal hi rehta hai.
+data class PeriodSummary(
+    val opening: Long,          // period se pehle baqi (signed paisa)
+    val closing: Long,          // period ke aakhir baqi
+    val movements: List<Pair<String, Long>> // label -> signed kul, zero wale nahi
+)
+
+fun periodSummary(entries: List<Entry>, from: String, to: String): PeriodSummary {
+    val opening = entries.filter { !it.voided && it.date < from }.sumOf { it.signed }
+    val inPeriod = entries.filter { !it.voided && it.date in from..to }
+    val order = listOf("Goods received", "Payment paid", "Goods returned", "Refund received",
+        Lang.t("Discount"), Lang.t("Opening balance"), Lang.t("Adjustment"))
+    val movements = order.mapNotNull { label ->
+        val sum = inPeriod.filter { entryListTitle(it.type) == label }.sumOf { it.signed }
+        if (sum != 0L) label to sum else null
+    }
+    return PeriodSummary(opening, opening + inPeriod.sumOf { it.signed }, movements)
+}
+
+/** Mahine ki poori range: offset 0 = is mahina, -1 = pichla mahina. */
+fun monthRange(offsetMonths: Long, today: LocalDate = LocalDate.now()): Pair<String, String> {
+    val month = today.plusMonths(offsetMonths)
+    return month.withDayOfMonth(1).toString() to
+        month.withDayOfMonth(month.lengthOfMonth()).toString()
+}
+
+val MONTH_FULL = listOf("January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December")
+
+/** Navigator card ka bara naam: "December 2026". */
+fun monthTitle(offsetMonths: Long, today: LocalDate = LocalDate.now()): String {
+    val month = today.plusMonths(offsetMonths)
+    return "${Lang.t(MONTH_FULL[month.monthValue - 1])} ${month.year}"
+}
+
+/** Picker mein chuna mahina/saal -> offset (0 = is mahina, -1 = pichla). */
+fun monthOffsetFor(year: Int, month: Int, today: LocalDate = LocalDate.now()): Long =
+    (year - today.year) * 12L + (month - today.monthValue)
+
+/** Range card ka saaf naam: "1 Nov – 25 Dec 2026", ek hi mahina ho to "1 – 25 Dec 2026". */
+fun rangeTitle(from: String, to: String): String = try {
+    val f = LocalDate.parse(from); val t = LocalDate.parse(to)
+    when {
+        f.year == t.year && f.month == t.month ->
+            "${f.dayOfMonth} – ${prettyDate(t)}"
+        f.year == t.year ->
+            "${f.dayOfMonth} ${Lang.t(MONTH_SHORT[f.monthValue - 1])} – ${prettyDate(t)}"
+        else -> "${prettyDate(f)} – ${prettyDate(t)}"
+    }
+} catch (e: Exception) { "$from – $to" }
 
 
 // ---- Supplier visit din: weekly din ya monthly sirf tareekh ----
@@ -191,7 +250,7 @@ val WEEK_DAYS_SHORT = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
 /** Hafta war: wohi din aaj ho to aaj, warna aane wala wohi din. */
 fun nextWeeklyDate(day: Int, from: LocalDate = LocalDate.now()): LocalDate {
-    require(day in 1..7) { "Din 1 se 7 tak ho" }
+    require(day in 1..7) { "Day must be 1 to 7" }
     val diff = (day - from.dayOfWeek.value + 7) % 7
     return from.plusDays(diff.toLong())
 }
@@ -202,7 +261,7 @@ fun nextWeeklyDate(day: Int, from: LocalDate = LocalDate.now()): LocalDate {
  * mein us mahine ke aakhri din par aa jati hai (masalan Feb 28).
  */
 fun nextMonthlyDate(dateNum: Int, from: LocalDate = LocalDate.now()): LocalDate {
-    require(dateNum in 1..31) { "Tareekh 1 se 31 tak ho" }
+    require(dateNum in 1..31) { "Date must be 1 to 31" }
     val thisMonth = from.withDayOfMonth(minOf(dateNum, from.lengthOfMonth()))
     if (!thisMonth.isBefore(from)) return thisMonth
     val next = from.plusMonths(1)
@@ -224,8 +283,8 @@ fun ordinal(day: Int): String = when {
 }
 
 fun visitLabel(party: Party): String = when {
-    party.visitKind == "WEEKLY" && party.visitDay in 1..7 -> "Every ${WEEK_DAYS[party.visitDay - 1]}"
-    party.visitKind == "MONTHLY" && party.visitDay in 1..31 -> "Monthly · ${ordinal(party.visitDay)}"
+    party.visitKind == "WEEKLY" && party.visitDay in 1..7 -> Lang.tf("Every %1\$s", Lang.t(WEEK_DAYS[party.visitDay - 1]))
+    party.visitKind == "MONTHLY" && party.visitDay in 1..31 -> Lang.tf("Monthly · %1\$s", if (Lang.urdu) party.visitDay.toString() else ordinal(party.visitDay))
     else -> ""
 }
 
@@ -233,15 +292,207 @@ private val MONTH_SHORT = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 fun prettyDate(date: LocalDate): String =
-    "${date.dayOfMonth} ${MONTH_SHORT[date.monthValue - 1]} ${date.year}"
+    "${date.dayOfMonth} ${Lang.t(MONTH_SHORT[date.monthValue - 1])} ${date.year}"
 
 fun prettyDate(iso: String): String =
     try { prettyDate(LocalDate.parse(iso)) } catch (e: Exception) { iso }
 
 /** Aaj / Kal / 28 Dec — home par nazdeeq din ek nazar mein. */
 fun relativeDateLabel(date: LocalDate, from: LocalDate = LocalDate.now()): String = when {
-    date == from -> "Aaj"
-    date == from.plusDays(1) -> "Kal"
-    date.isBefore(from) -> "Guzar gaya · ${date.dayOfMonth} ${MONTH_SHORT[date.monthValue - 1]}"
-    else -> "${date.dayOfMonth} ${MONTH_SHORT[date.monthValue - 1]}"
+    date == from -> Lang.t("Today")
+    date == from.plusDays(1) -> Lang.t("Tomorrow")
+    date.isBefore(from) -> "${date.dayOfMonth} ${Lang.t(MONTH_SHORT[date.monthValue - 1])}"
+    else -> "${date.dayOfMonth} ${Lang.t(MONTH_SHORT[date.monthValue - 1])}"
 }
+
+// ---- Tabdeeli ki history (2026-12-25 redesign) ----
+// Title user ki zaban mein, supplier naam + amount asal event data se:
+// entry payload mein entryType + amount hai, supplier naam partyId se
+// state mein milta hai. Purani entries mein bhi yehi data hai, is liye
+// naam/amount purani history mein bhi dikhega — kuch invent nahi hota.
+
+fun fmtShort(paisa: Long): String = fmt(paisa)
+
+fun entryShortLabel(type: EntryType): String = when (type) {
+    EntryType.PURCHASE -> Lang.t("Goods received")
+    EntryType.PAYMENT -> Lang.t("Payment paid")
+    EntryType.RETURN -> Lang.t("Goods returned")
+    EntryType.REFUND -> Lang.t("Refund received")
+    EntryType.DISCOUNT -> Lang.t("Discount")
+    EntryType.OPENING_PAYABLE -> Lang.t("Opening balance")
+    EntryType.OPENING_RECEIVABLE -> Lang.t("Opening balance")
+    EntryType.ADJUSTMENT -> Lang.t("Adjustment")
+}
+
+/** Icon chunne ke liye qisam — UI isay Material icon se jodti hai. */
+fun auditKind(e: Event): String = when (e.type) {
+    "entry" -> when (EntryType.of(e.payload.optString("entryType"))) {
+        EntryType.PAYMENT -> "payment"
+        EntryType.PURCHASE -> "purchase"
+        EntryType.RETURN -> "return"
+        else -> "entry"
+    }
+    "party_upsert" -> when {
+        e.payload.optBoolean("deleted") -> "delete"
+        e.payload.has("archived") -> "archive"
+        else -> "supplier"
+    }
+    "schedule_upsert" -> "calendar"
+    "entry_void" -> "void"
+    "attachment_remove" -> "attachment"
+    "shop_settings" -> "shop"
+    else -> "other"
+}
+
+fun auditTitle(e: Event, state: LedgerState, isFirstPartyEvent: Boolean = false): String {
+    val p = e.payload
+    val name = state.parties[e.partyId]?.name?.takeIf { it.isNotBlank() }
+        ?: p.optString("name").takeIf { it.isNotBlank() }
+    fun withName(text: String) = if (name != null) "$name — $text" else text
+    return when (e.type) {
+        "entry" -> {
+            val type = EntryType.of(p.optString("entryType"))
+            val amount = p.optLong("amount")
+            val base = entryShortLabel(type) +
+                if (amount != 0L) " ${fmtShort(kotlin.math.abs(amount))}" else ""
+            withName(base)
+        }
+        "party_upsert" -> when {
+            p.optBoolean("deleted") -> withName(Lang.t("supplier deleted"))
+            p.has("archived") && p.optBoolean("archived") -> withName(Lang.t("archived"))
+            p.has("archived") -> withName(Lang.t("removed from archive"))
+            isFirstPartyEvent -> if (name != null) Lang.tf("New supplier — %1\$s", name) else Lang.t("New supplier")
+            else -> if (name != null) Lang.tf("%1\$s details changed", name) else Lang.t("Supplier details changed")
+        }
+        "schedule_upsert" ->
+            if (p.optString("status") == "DISMISSED") withName(Lang.t("visit day removed"))
+            else withName(Lang.t("visit day set"))
+        "entry_void" -> {
+            val target = state.entries[p.optString("targetId")]
+            if (target != null) withName(
+                Lang.tf("entry corrected — %1\$s %2\$s", entryShortLabel(target.type), fmtShort(kotlin.math.abs(target.amount))))
+            else withName(Lang.t("entry corrected"))
+        }
+        "attachment_remove" -> withName(Lang.t("bill file removed"))
+        "shop_settings" -> Lang.t("Shop details changed")
+        else -> Lang.t("Change")
+    }
+}
+
+data class AuditRow(val event: Event, val title: String, val kind: String)
+
+/** Nayi tabdeeli sab se ooper. Pehla party event = naya supplier. */
+fun auditRows(events: List<Event>, state: LedgerState): List<AuditRow> {
+    val firstPartyEventIds = events.sortedBy { it.createdAt }
+        .filter { it.type == "party_upsert" && it.partyId.isNotBlank() }
+        .groupBy { it.partyId }
+        .mapNotNull { (_, list) -> list.firstOrNull()?.id }
+        .toSet()
+    return events.sortedByDescending { it.createdAt }.map { e ->
+        AuditRow(e, auditTitle(e, state, e.id in firstPartyEventIds), auditKind(e))
+    }
+}
+
+fun auditDayLabel(
+    createdAt: Long,
+    today: LocalDate = LocalDate.now(),
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): String {
+    val date = java.time.Instant.ofEpochMilli(createdAt).atZone(zone).toLocalDate()
+    return when {
+        date == today -> Lang.t("Today")
+        date == today.minusDays(1) -> Lang.t("Yesterday")
+        date.year == today.year -> "${date.dayOfMonth} ${Lang.t(MONTH_SHORT[date.monthValue - 1])}"
+        else -> "${date.dayOfMonth} ${Lang.t(MONTH_SHORT[date.monthValue - 1])} ${date.year}"
+    }
+}
+
+fun auditClock(
+    createdAt: Long,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): String {
+    val t = java.time.Instant.ofEpochMilli(createdAt).atZone(zone).toLocalTime()
+    val hour12 = when { t.hour == 0 -> 12; t.hour > 12 -> t.hour - 12; else -> t.hour }
+    val ampm = Lang.t(if (t.hour < 12) "AM" else "PM")
+    return "$hour12:${t.minute.toString().padStart(2, '0')} $ampm"
+}
+
+/** Din ke hisab se groups, nayi tabdeeli pehle. */
+fun auditGroups(
+    rows: List<AuditRow>,
+    today: LocalDate = LocalDate.now(),
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): List<Pair<String, List<AuditRow>>> =
+    rows.groupBy { auditDayLabel(it.event.createdAt, today, zone) }
+        .entries.map { it.key to it.value }
+
+/** Hisaab list ka title — ek line, saaf naam. Receipt par English
+ *  "Opening balance" hi rehta hai, ye sirf detail list ki wording hai. */
+fun entryListTitle(type: EntryType): String = when (type) {
+    EntryType.PURCHASE -> Lang.t("Goods received")
+    EntryType.PAYMENT -> Lang.t("Payment paid")
+    EntryType.RETURN -> Lang.t("Goods returned")
+    EntryType.REFUND -> Lang.t("Refund received")
+    EntryType.DISCOUNT -> Lang.t("Discount")
+    EntryType.OPENING_PAYABLE, EntryType.OPENING_RECEIVABLE -> Lang.t("Opening balance")
+    EntryType.ADJUSTMENT -> Lang.t("Adjustment")
+}
+
+/** Entry date: isi saal ki ho to sirf "24 Dec", purani ho to saal ke sath. */
+fun entryDateLabel(iso: String, today: LocalDate = LocalDate.now()): String =
+    try {
+        val d = LocalDate.parse(iso)
+        if (d.year == today.year) "${d.dayOfMonth} ${Lang.t(MONTH_SHORT[d.monthValue - 1])}"
+        else prettyDate(d)
+    } catch (e: Exception) { iso }
+
+// ---- Home list (2026-12-25): sab suppliers, agle aane wale din ki tarteeb ----
+// Jiska din guzar gaya woh ooper nahi aata: nextVisitDate usay agle din par
+// le jata hai (weekly kal guzra to agla wohi din 6 din baad, monthly tareekh
+// guzri to agle mahine), is liye woh khud neeche chala jata hai. Jiska koi
+// din nahi woh sab se neeche. Barabar din par naam ki tarteeb.
+data class HomeSupplier(val party: Party, val nextDate: LocalDate?, val balance: Long)
+
+fun homeSuppliers(
+    parties: List<Party>,
+    balanceOf: (String) -> Long,
+    today: LocalDate = LocalDate.now()
+): List<HomeSupplier> = parties
+    .map { HomeSupplier(it, nextVisitDate(it, today), balanceOf(it.id)) }
+    .sortedWith(
+        compareBy<HomeSupplier> { it.nextDate == null }
+            .thenBy { it.nextDate }
+            .thenBy { it.party.name.lowercase() }
+    )
+
+/** Today to pay = aaj jinko paise dene hain (next visit aaj) unka kul baqi.
+ *  Sirf positive balance ginta hai — lene wala aaj ke dene mein nahi ghusta. */
+fun todayToPay(home: List<HomeSupplier>, today: LocalDate = LocalDate.now()): Long =
+    home.filter { it.nextDate == today }.sumOf { maxOf(0L, it.balance) }
+
+/** Section ka naam: Today / Tomorrow / din ka naam (is hafte) / tareekh. */
+fun homeSectionLabel(date: LocalDate?, today: LocalDate = LocalDate.now()): String = when {
+    date == null -> Lang.t("No day set")
+    date == today -> Lang.t("Today")
+    date == today.plusDays(1) -> Lang.t("Tomorrow")
+    date.isAfter(today) && date.isBefore(today.plusDays(7)) -> Lang.t(WEEK_DAYS[date.dayOfWeek.value - 1])
+    date.year == today.year -> "${date.dayOfMonth} ${Lang.t(MONTH_SHORT[date.monthValue - 1])}"
+    else -> prettyDate(date)
+}
+
+// ---- Record column + delete rule (2026-12-25) ----
+// Record teen column hai: Entries | Goods received (laal) | Payment paid
+// (hara). Dena barhane wali entry laal column mein (Goods, Refund,
+// Opening-to-pay, positive Adjustment), dena kam karne wali hare column
+// mein (Payment, Return, Discount, Opening-to-receive, negative
+// Adjustment). Label left taraf saaf likha hota hai, confusion nahi.
+enum class RecordColumn { GOODS, PAYMENT }
+
+fun recordColumn(entry: Entry): RecordColumn =
+    if (entry.signed >= 0) RecordColumn.GOODS else RecordColumn.PAYMENT
+
+/** Delete sirf hisaab barabar (zero) par — na dene, na lene. */
+fun deleteAllowed(balance: Long): Boolean = balance == 0L
+
+/** Supplier record khulte hi DEFAULT All hai (2026-12-25), month nahi. */
+fun defaultPeriodMode(): String = "sab"

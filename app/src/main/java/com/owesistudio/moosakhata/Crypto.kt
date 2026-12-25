@@ -26,9 +26,9 @@ object Crypto {
         val code = raw.trim().lowercase()
             .replace(Regex("[\\s_]+"), "-")
             .replace(Regex("-+"), "-").trim('-')
-        require(code.length >= 4) { "Code kam se kam 4 harf ka rakhen, masalan moosa-store" }
+        require(code.length >= 4) { Lang.t("Code must be at least 4 characters, for example moosa-store") }
         require(code.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }) {
-            "Code mein sirf angrezi harf, number aur - rakhen, masalan moosa-store"
+            Lang.t("Use only English letters, numbers and - in the code, for example moosa-store")
         }
         return code
     }
@@ -60,19 +60,19 @@ object Crypto {
 
     fun decrypt(key: ByteArray, envelope: ByteArray): ByteArray {
         val env = JSONObject(String(envelope, Charsets.UTF_8))
-        require(env.optString("alg") == "AES-256-GCM") { "Unknown encryption format" }
+        require(env.optString("alg") == "AES-256-GCM") { Lang.t("Unknown encryption format") }
         val nonce = Base64.getDecoder().decode(env.getString("nonce"))
         val ct = Base64.getDecoder().decode(env.getString("data"))
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         val pt = cipher.doFinal(ct) // throws on tampering / wrong key
-        require(sha256Hex(pt) == env.optString("sha256")) { "Hash verification failed" }
+        require(sha256Hex(pt) == env.optString("sha256")) { Lang.t("Hash verification failed") }
         return pt
     }
 
 }
 
-/** Secrets (workspace key, GitHub token) encrypted with an Android Keystore key. */
+/** Secrets (workspace key, account code) encrypted with an Android Keystore key. */
 class SecretStore(context: Context) {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
     private fun keystoreKey(): SecretKey {

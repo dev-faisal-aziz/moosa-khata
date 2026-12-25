@@ -14,20 +14,22 @@ fun biometricAvailable(context: Context): Boolean =
         .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL) ==
         BiometricManager.BIOMETRIC_SUCCESS
 
-fun promptBiometric(activity: FragmentActivity, onOk: () -> Unit, onFail: (String) -> Unit) {
+fun promptBiometric(activity: FragmentActivity, onOk: () -> Unit, onFail: (String) -> Unit,
+                    title: String = Lang.t("Open Moosa Khata"),
+                    subtitle: String = Lang.t("Confirm with fingerprint or phone PIN")) {
     val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity),
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onOk()
             override fun onAuthenticationError(code: Int, msg: CharSequence) = onFail(msg.toString())
         })
     prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Moosa Khata kholen")
-        .setSubtitle("Fingerprint ya phone PIN se confirm karen")
+        .setTitle(title)
+        .setSubtitle(subtitle)
         .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         .build())
 }
 
-/** Rozana encrypted auto-backup phone ke andar (GitHub sync se alag). */
+/** Rozana encrypted auto-backup phone ke andar (auto sync se alag). */
 class AutoBackupWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         return try {

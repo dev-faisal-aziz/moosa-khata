@@ -66,45 +66,35 @@ purchase Rs 100,000 → balance +100,000 payable; pay Rs 25,000 →
 | Local store | **SQLite**, immutable **event log** + transactional **outbox** |
 | Money | Integer paisa |
 | Events | Immutable, UUID per operation and per device, schema version, workspace ID, author ID, effective date, created time. Corrections/tombstones are new events, never edits in place. Each event is idempotent; views are derived locally. |
-| Remote | **Separate private GitHub data repo** (`moosa-khata-data`), distinct from the private code repo (`moosa-khata`) |
-| Remote format | Each event / attachment is its own **AES-256-GCM encrypted object** (random unique nonce) in the data repo, written via the **GitHub Contents / Git Trees API**. No single overwritten JSON file. No plaintext financial data, bill photos, passwords, khata codes, or tokens in any repo. |
-| Auth to GitHub | **Each user enters their own fine-grained personal access token** — Contents read/write on the data repo only. Stored on-device encrypted with a key in the **Android Keystore**. **No credential is embedded in the APK.** There is no shared PAT and no backend broker. |
-| Workspace key | Owner-held **khata code**, shown/exported by the owner and shared by the owner with collaborators out-of-band. It decrypts the event/attachment objects. Keep it outside the phone and outside both repos. |
-| Backup | Independent **encrypted backup zip** export/import with manifest + SHA-256 hashes (see `docs/BACKUP-RESTORE.md`). GitHub history alone is **not** a backup. |
+| Remote | **Auto sync over free public MQTT brokers** (HiveMQ / EMQX / Mosquitto), retained messages — the Kharcha/Supplier Khata method. The user only enters the shop code; everything else is automatic (app open, every change, internet returns). No GitHub, no token, nothing for the user to set up. |
+| Remote format | Each event is its own retained **AES-256-GCM encrypted** message (`e/<eventId>`), bill pictures in encrypted chunks (`att/<sha>/<part>` + meta marker). Topic carries only the workspace hash, never the code. No plaintext financial data or bill photos on any broker. |
+| Auth | The **shop code itself** is the key (PBKDF2 → AES-256). Anyone with the code can open the account — share it only with your own people. Create checks the registry retained message so two shops do not take the same code by mistake. |
+| Workspace key | Owner-held **khata code**, shared by the owner with collaborators out-of-band. |
+| Backup | Independent **encrypted backup zip** export/import with manifest + SHA-256 hashes (see `docs/BACKUP-RESTORE.md`). Sync alone is **not** a backup. |
 
-Sync behaviour: push unique encrypted event objects and content-addressed
-encrypted attachments, pull remote changes, deduplicate by event ID,
-verify hashes and GCM authentication, retry with backoff on rate limits
-and branch conflicts (409/422 — refetch and retry, never force-push).
-An entry is marked synced only after remote durable acknowledgment.
-Concurrent corrections to the same transaction require explicit conflict
-resolution — no silent last-write-wins. The app shows pending count,
-last sync, last error, and last verified backup; sync and backup are
-shown as different things. Polling is deliberately not aggressive, and
-the device clock is not trusted for authorization or conflict order.
-
-A provider interface separates the app from the GitHub transport so a
-later migration to a real database is possible without rewriting the
-ledger.
+Sync behaviour: every event is published QoS 1 retained to all reachable
+brokers and marked synced only after a PUBACK. Incoming events merge by
+ID (dedupe); ledger entries never overwrite, corrections are void
+events, supplier fields follow the latest change. A broker that is
+missing events gets them re-sent (self-healing), and a new phone sends a
+sync request so an online phone re-sends the whole account even if a
+broker dropped retained messages. Settings shows a truthful status pill
+(Synced / N to send / No internet) and last sync time.
 
 ### Honest limitations of this architecture
 
-- **GitHub is not a real-time database.** Sync is store-and-forward:
-  another phone sees changes only after push + pull, not instantly.
-  GitHub has API rate limits and storage limits and gives no lifetime
-  free guarantee. Very large attachment volumes will hit those limits.
-- **There is no broker/backend.** Every phone talks to GitHub directly
-  with its own user's token. That is why each collaborator needs repo
-  access and their own token (see `docs/GITHUB-SETUP.md`). Anyone with
-  data-repo write access + the workspace key can read/write the whole
-  workspace; there is no server to enforce finer rules.
-- **Roles are app-level only.** Owner/member roles and revocation are
-  enforced by the app and by GitHub repo access, not by a server.
-  Removing a person means: remove their GitHub repo access, have them
-  delete/revoke their token, and — if they had the workspace key and
-  must be fully cut off from future data — rotate the workspace key
-  (see `docs/SECURITY.md`). Old objects they already downloaded cannot
-  be un-downloaded.
+- **Public brokers are free, not guaranteed.** Retained messages can be
+  dropped by a broker (live test 2026-12-25: EMQX public did not return
+  retained messages; live delivery worked). Self-healing re-publish and
+  the sync-request cover this while at least one phone with the data
+  comes online; the encrypted backup file remains the real backup.
+- **Code uniqueness is checked, not server-enforced.** Create checks the
+  registry before taking a code; two shops creating the same code at the
+  same moment, or offline, can still collide — and the same code means
+  the same account. Choose a distinct code.
+- **Roles are app-level only.** Anyone with the code can read/write the
+  whole account; there is no server to enforce finer rules or revoke a
+  person who knows the code (change to a new code for future data).
 - **Unsynced entries on a lost/broken phone cannot be recovered.**
   Only acknowledged (synced) records and exported backups survive.
 - **Deletion is not erasure from history.** Tombstones hide records in
@@ -139,7 +129,7 @@ uninstall/reinstall (export a backup first).
 
 ## Docs
 
-- [`docs/GITHUB-SETUP.md`](docs/GITHUB-SETUP.md) — owner creates the two
+- [`docs/AUTO-SYNC.md`](docs/AUTO-SYNC.md) — how auto sync works,
   private repos, tokens, adding a collaborator/second phone.
 - [`docs/SECURITY.md`](docs/SECURITY.md) — what is encrypted, where keys
   and tokens live, threats, revocation, what is NOT protected.
@@ -153,7 +143,7 @@ uninstall/reinstall (export a backup first).
 1. No plaintext financial records, bill photos, passwords, khata codes,
    or access tokens in any repo, APK, log, or screenshot.
 2. No shared/embedded token. Each user, own token, data repo only.
-3. No public GitHub Pages for private data.
+3. No plaintext hisaab on any public broker.
 4. Integer paisa only; balances derived, never stored as truth.
 5. No real financial data until the acceptance tests in
    `docs/TEST-EVIDENCE.md` pass on real phones and the real printer.
@@ -166,7 +156,7 @@ uninstall/reinstall (export a backup first).
   and bill reference; the user checks and saves — OCR never posts alone.
 - Excel (.xlsx) report export beside PDF/CSV.
 - Daily encrypted auto-backup inside the phone (WorkManager), separate
-  from GitHub sync; manual encrypted export/restore unchanged.
+  from auto sync; manual encrypted export/restore unchanged.
 - Audit history (last 50 events) in Settings; tab transitions animated.
 - `backend/` — V7 single-shop Node/SQLite ledger API proof of concept
   (append-only, idempotent, bearer-authenticated) with its own tests.
@@ -181,7 +171,7 @@ uninstall/reinstall (export a backup first).
 
 - Two-phone sync, real 58/80mm printer, WhatsApp share, fingerprint and
   OCR on a real phone — device proof pending, see docs/TEST-EVIDENCE.md.
-- No server broker: each user supplies their own GitHub token for the
+- Auto sync: shop code only, encrypted MQTT retained messages, no token for the
   private data repo; code uniqueness is not server-checked.
 - This code repo is public; financial data must only ever go to a
   separate **private** data repo, encrypted.

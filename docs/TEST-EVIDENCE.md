@@ -135,10 +135,12 @@ happen; leave blank until actually run.
 - **Two-phone physical sync: pending.** No evidence yet.
 - **Physical thermal printing: pending.** Printer model not yet
   obtained; ESC/POS transport is model-specific.
-- **GitHub repos:** creation via Muse integration failed with 403;
-  owner must create private `moosa-khata` and `moosa-khata-data` and
-  select them in the Muse GitHub App (see `GITHUB-SETUP.md`). Sync
-  against the real repos is therefore also unproven until that is done.
+- **Auto sync (MQTT):** live broker test 2026-12-25 from the build VM:
+  EMQX connect + QoS 1 publish PUBACK + live delivery OK; EMQX public
+  did NOT return retained messages to a new connection, and HiveMQ /
+  Mosquitto TLS timed out from the VM network (phone network may
+  differ). Self-healing re-publish + sync-request are in the code for
+  this; two-phone proof on real phones is still pending.
 - **Release signing:** debug-signed unless owner `keystore.properties`
   is present; owner-keystore release build unproven until done.
 - iOS: not built, need unconfirmed with owner.

@@ -48,14 +48,14 @@ fun makeXlsx(rows: List<List<String>>): ByteArray {
 }
 
 fun reportRows(state: LedgerState, from: String, to: String): List<List<String>> {
-    val rows = mutableListOf(listOf("Date", "Party", "Type", "Amount PKR", "Signed PKR", "Ref", "Method", "Author", "Note"))
+    val rows = mutableListOf(listOf(Lang.t("Date"), Lang.t("Supplier"), Lang.t("Type"), Lang.t("Amount PKR"), Lang.t("Signed PKR"), Lang.t("Ref"), Lang.t("Method"), Lang.t("Author"), Lang.t("Note")))
     val entries = state.entries.values.filter { !it.voided && it.date in from..to }
         .sortedWith(compareBy<Entry>({ it.date }, { it.createdAt }, { it.id }))
     for (e in entries) rows.add(listOf(e.date, state.parties[e.partyId]?.name ?: "", e.type.label,
         "%.2f".format(kotlin.math.abs(e.amount) / 100.0), "%.2f".format(e.signed / 100.0),
         e.ref, e.method, e.author, e.note))
     rows.add(emptyList())
-    rows.add(listOf("Party", "Opening", "Closing"))
+    rows.add(listOf(Lang.t("Supplier"), Lang.t("Opening"), Lang.t("Closing")))
     for (p in state.parties.values.filter { !it.deleted }.sortedBy { it.name.lowercase() }) {
         val opening = state.sortedEntries(p.id).filter { it.date < from }.sumOf { it.signed }
         rows.add(listOf(p.name, "%.2f".format(opening / 100.0), "%.2f".format(state.balanceAt(p.id, to) / 100.0)))

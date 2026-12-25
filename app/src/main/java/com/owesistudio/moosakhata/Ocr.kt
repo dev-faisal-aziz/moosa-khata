@@ -37,10 +37,10 @@ fun parseBillText(text: String): OcrResult {
 
 fun ocrBill(bytes: ByteArray, onResult: (OcrResult?, String?) -> Unit) {
     val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-    if (bmp == null) { onResult(null, "Picture parhi nahi gayi"); return }
+    if (bmp == null) { onResult(null, Lang.t("Could not read the picture")); return }
     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     recognizer.process(InputImage.fromBitmap(bmp, 0))
         .addOnSuccessListener { onResult(parseBillText(it.text), null) }
-        .addOnFailureListener { onResult(null, "OCR masla: ${it.message}") }
+        .addOnFailureListener { onResult(null, "OCR problem: ${it.message}") }
         .addOnCompleteListener { recognizer.close() }
 }
